@@ -11,7 +11,7 @@
 // https://www.oppodigital.com/hra/dsd-by-davidelias.aspx
 ///////////////////////////
 
-#define PLUGIN_VERSION L"1.2.20"
+#define PLUGIN_VERSION L"1.2.21"
 
 //------------------------ External headers
 #include<Windows.h>
@@ -40,16 +40,16 @@ int infoDlg(const in_char* fn, HWND hwnd);
 //int isourfile(const in_char* fn);
 #ifndef _WIN64
 int play(const in_char* fn);
-void pause();
-void unpause();
+void pause(void);
+void unpause(void);
 #else
 int play(const in_char* fn, const int seek_offset);
 void setpause(const int paused);
 #endif
-int ispaused();
-void stop();
-int getlength();
-int getoutputtime();
+int ispaused(void);
+void stop(void);
+int getlength(void);
+int getoutputtime(void);
 void setoutputtime(const int time_in_ms);
 void setvolume(const int volume);
 void setpan(const int pan);
@@ -475,16 +475,17 @@ int play(const in_char *fn, const int seek_offset){
 	FILE* f = _wfsopen(fn, L"rb", _SH_DENYNO);
 	if (f == 0)return 1;
 
-	tDSD_decoder* DSD_decoder = new tDSD_decoder();
-	if (!DSD_decoder)return 1;
-
 	//------------------------ New DSD+Decoder
-	DSD.start(f);
+	if (DSD.start(f)) { fclose(f); return -1; }
+
+	tDSD_decoder* DSD_decoder = new tDSD_decoder();
+	if (!DSD_decoder) { fclose(f); return 1; }
+
 	//int NCH=DSD.Channels;//Channels
-	if(DSD.SampleRate==0) { delete DSD_decoder; return 1; }//Zero samplerate :)
+	if(DSD.SampleRate==0) { delete DSD_decoder; fclose(f); return 1; }//Zero samplerate :)
 	else if((DSD.SampleRate%44100)==0){SAMPLERATE=44100;DSD_decoder->set_ch_x(DSD.Channels,DSD.SampleRate/44100);}
 	else if((DSD.SampleRate%48000)==0){SAMPLERATE=48000;DSD_decoder->set_ch_x(DSD.Channels,DSD.SampleRate/48000);}
-	else { delete DSD_decoder; return 1; }
+	else { delete DSD_decoder; fclose(f); return 1; }
 	DSD_decoder->set_LSB_MSB(DSD.LSB_first,DSD.MSB_first);
 
 	//------------------------ Get memory
@@ -509,7 +510,7 @@ int play(const in_char *fn, const int seek_offset){
 	// when you hear those samples. In ms. Used primarily by the visualization
 	// system.
 	if (maxlatency < 0){
-		fclose(f);f=0;
+		fclose(f);
 		delete DSD_decoder;
 		return 1;
 	}
@@ -537,20 +538,20 @@ int play(const in_char *fn, const int seek_offset){
 
 	if (!StartPlaybackThread(DecodeThread, DSD_decoder, 0, StorePlaybackThread))
 	{
-		fclose(f);f=0;
+		fclose(f);
 		delete DSD_decoder;
 		return -1;
 	}
 	return 0;
 }
 #ifndef _WIN64
-void pause() { is_paused=1; if (plugin.outMod) plugin.outMod->Pause(1); }
-void unpause() { is_paused=0; if (plugin.outMod) plugin.outMod->Pause(0); }
+void pause(void) { is_paused=1; if (plugin.outMod) plugin.outMod->Pause(1); }
+void unpause(void) { is_paused=0; if (plugin.outMod) plugin.outMod->Pause(0); }
 #else
 void setpause(const int paused) { is_paused=paused; if (plugin.outMod) plugin.outMod->Pause(paused); }
 #endif
-int ispaused() { return is_paused; }
-void stop() {
+int ispaused(void) { return is_paused; }
+void stop(void) {
 	if (thread_handle != NULL)
 	{
 		killDecodeThread=1;
@@ -577,7 +578,7 @@ void stop() {
 	}
 
 	// CHANGEME! Write your own file closing code here
-	//if (f){fclose(f);f=0;}
+	//if (f){fclose(f);}
 
 	//--- Free buffer
 	//if((sample_buffer_size!=0)&&(sample_buffer!=0))
@@ -589,8 +590,8 @@ void stop() {
 
 //-------------------------------------------------------------------------- sizes
 // returns length of playing track (in ms)
-int getlength() {
-	return int(DSD.Samples*1000/DSD.SampleRate);
+int getlength(void) {
+	return (DSD.Samples && DSD.SampleRate ? int(DSD.Samples*1000/DSD.SampleRate) : -1000);
 }
 
 
@@ -598,7 +599,7 @@ int getlength() {
 // you could just use return plugin.outMod->GetOutputTime(),
 // but the dsp plug-ins that do tempo changing tend to make
 // that wrong.
-int getoutputtime() {
+int getoutputtime(void) {
 	return (plugin.outMod ? decode_pos_ms+(plugin.outMod->GetOutputTime()-
 									plugin.outMod->GetWrittenTime()) : 0);
 }
@@ -642,7 +643,7 @@ void setpan(const int pan) {
 // The window you return will recieve WM_COMMAND, IDOK/IDCANCEL messages when the user clicks OK or Cancel.
 // when the user edits a field which is duplicated in another pane, do a SendMessage(GetParent(hwnd),WM_USER,(WPARAM)L"fieldname",(LPARAM)L"newvalue");
 // this will be broadcast to all panes (including yours) as a WM_USER.
-extern "C" __declspec(dllexport) HWND winampAddUnifiedFileInfoPane(int n, const wchar_t* filename, HWND parent, wchar_t* name, size_t namelen)
+extern "C" __declspec(dllexport) HWND winampAddUnifiedFileInfoPane(const int n, const wchar_t* filename, HWND parent, wchar_t* name, const size_t namelen)
 {
 	return NULL;
 }
